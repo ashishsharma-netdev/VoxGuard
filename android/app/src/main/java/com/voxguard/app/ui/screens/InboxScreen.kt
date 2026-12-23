@@ -1,5 +1,7 @@
 package com.voxguard.app.ui.screens
 
+import android.media.MediaPlayer
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,14 +16,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.voxguard.app.data.local.DatabaseProvider
+import com.voxguard.app.data.local.VoicemailAudioStorage
 import com.voxguard.app.data.local.VoicemailEntity
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
@@ -30,6 +38,7 @@ import kotlinx.coroutines.launch
 fun InboxScreen() {
     val context = LocalContext.current
     val dao = DatabaseProvider.get(context).voicemailDao()
+    val storage = remember(context) { VoicemailAudioStorage(context) }
     val voicemails by dao.observeAll().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
 
@@ -39,7 +48,7 @@ fun InboxScreen() {
     ) {
         Text("Voicemail Inbox", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Saved voicemail entries are stored on this device. Recording availability depends on Android, device, carrier and supported call-routing capabilities.",
+            "Saved voicemail entries are stored on this device. Audio playback is available only for valid local files.",
             style = MaterialTheme.typography.bodyMedium
         )
 
@@ -50,7 +59,7 @@ fun InboxScreen() {
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text("No voicemail entries yet", style = MaterialTheme.typography.titleMedium)
-                    Text("Entries will appear here when a supported, user-consented integration saves voicemail metadata.")
+                    Text("Entries appear here when a supported, user-consented integration saves voicemail metadata.")
                 }
             }
         } else {
@@ -59,8 +68,14 @@ fun InboxScreen() {
                 items(voicemails, key = { it.id }) { item ->
                     VoicemailItem(
                         item = item,
+                        hasAudio = storage.isManagedAudioFile(item.filePath),
                         onMarkRead = { scope.launch { dao.markRead(item.id) } },
-                        onDelete = { scope.launch { dao.delete(item) } }
+                        onDeleteItem = {
+                            scope.launch {
+                                storage.deleteAudioFile(item.filePath)
+                                dao.delete(item)
+                            }
+                        }
                     )
                 }
             }
@@ -71,9 +86,23 @@ fun InboxScreen() {
 @Composable
 private fun VoicemailItem(
     item: VoicemailEntity,
+    hasAudio: Boolean,
     onMarkRead: () -> Unit,
-    onDelete: () -> Unit
+    onDeleteItem: () -> Unit
 ) {
+    val context = LocalContext.current
+    var player by remember(item.filePath) { mutableStateOf<MediaPlayer?>(null) }
+    var isPlaying by remember(item.filePath) { mutableStateOf(false) }
+    var isPreparing by remember(item.filePath) { mutableStateOf(false) }
+    var playbackError by remember(item.filePath) { mutableStateOf(false) }
+
+    DisposableEffect(item.filePath) {
+        onDispose {
+            player?.release()
+            player = null
+        }
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -86,8 +115,10 @@ private fun VoicemailItem(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(item.callerName?.takeIf { it.isNotBlank() } ?: item.callerNumber,
-                    style = MaterialTheme.typography.titleMedium)
+                Text(
+                    item.callerName?.takeIf { it.isNotBlank() } ?: item.callerNumber,
+                    style = MaterialTheme.typography.titleMedium
+                )
                 Text(if (item.isRead) "Read" else "Unread", style = MaterialTheme.typography.labelMedium)
             }
             if (!item.callerName.isNullOrBlank()) {
@@ -99,14 +130,75 @@ private fun VoicemailItem(
                 style = MaterialTheme.typography.bodySmall
             )
             Text("Duration: ${item.durationSec}s • Greeting: ${item.greetingType}")
-            Text(
-                if (item.filePath.isBlank()) "Audio file: not available"
-                else "Audio file saved locally",
-                style = MaterialTheme.typography.bodySmall
-            )
+
+            if (hasAudio) {
+                TextButton(
+                    enabled = !isPreparing,
+                    onClick = {
+                        try {
+                            val current = player
+                            if (current == null) {
+                                val created = MediaPlayer()
+                                player = created
+                                created.setDataSource(context, Uri.fromFile(File(item.filePath)))
+                                created.setOnPreparedListener {
+                                    isPreparing = false
+                                    it.start()
+                                    isPlaying = true
+                                }
+                                created.setOnCompletionListener {
+                                    isPlaying = false
+                                    it.seekTo(0)
+                                }
+                                created.setOnErrorListener { _, _, _ ->
+                                    playbackError = true
+                                    isPlaying = false
+                                    isPreparing = false
+                                    true
+                                }
+                                isPreparing = true
+                                created.prepareAsync()
+                            } else if (current.isPlaying) {
+                                current.pause()
+                                isPlaying = false
+                            } else {
+                                current.start()
+                                isPlaying = true
+                            }
+                        } catch (_: Exception) {
+                            playbackError = true
+                            isPlaying = false
+                            isPreparing = false
+                            player?.release()
+                            player = null
+                        }
+                    }
+                ) {
+                    Text(when {
+                        isPreparing -> "Loading audio..."
+                        isPlaying -> "Pause"
+                        else -> "Play voicemail"
+                    })
+                }
+            } else {
+                Text("Audio file unavailable", style = MaterialTheme.typography.bodySmall)
+            }
+
+            if (playbackError) {
+                Text("Unable to play this audio file.", color = MaterialTheme.colorScheme.error)
+            }
+
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 if (!item.isRead) TextButton(onClick = onMarkRead) { Text("Mark read") }
-                TextButton(onClick = onDelete) { Text("Delete") }
+                TextButton(
+                    onClick = {
+                        player?.release()
+                        player = null
+                        isPlaying = false
+                        isPreparing = false
+                        onDeleteItem()
+                    }
+                ) { Text("Delete") }
             }
         }
     }

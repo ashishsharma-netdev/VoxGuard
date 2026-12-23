@@ -75,7 +75,7 @@ fun InboxScreen() {
                                 syncRepository.sync(snapshot, dao)
                             }
                             syncMessage = when {
-                                snapshot.isEmpty() ->
+                                snapshot.isEmpty() && result.downloaded == 0 && result.failed == 0 ->
                                     "All voicemail metadata is already synced."
                                 result.failed == 0 ->
                                     "Sync complete: ${result.synced} uploaded, ${result.downloaded} downloaded."

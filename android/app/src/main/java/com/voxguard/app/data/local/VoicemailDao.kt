@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 interface VoicemailDao {
  @Query("SELECT * FROM voicemails ORDER BY createdAtEpochMs DESC") fun observeAll(): Flow<List<VoicemailEntity>>
  @Query("SELECT COUNT(*) FROM voicemails WHERE isRead = 0") suspend fun unreadCount(): Int
+ @Query("SELECT * FROM voicemails WHERE syncStatus != 'SYNCED' OR readSyncPending = 1") suspend fun getSyncCandidates(): List<VoicemailEntity>
  @Insert suspend fun insert(item: VoicemailEntity): Long
  @Query("UPDATE voicemails SET isRead = 1, readSyncPending = 1 WHERE id = :id") suspend fun markRead(id: Long)
  @Query("""UPDATE voicemails SET syncStatus = :status, syncError = :error, lastSyncedAtEpochMs = :syncedAtEpochMs, remoteId = COALESCE(:remoteId, remoteId) WHERE id = :id""")

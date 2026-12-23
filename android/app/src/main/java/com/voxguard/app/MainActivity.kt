@@ -8,12 +8,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.navigation.compose.*
+import com.voxguard.app.data.sync.VoicemailSyncScheduler
 import com.voxguard.app.ui.screens.*
 import com.voxguard.app.ui.theme.VoxGuardTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        VoicemailSyncScheduler.schedule(applicationContext)
         setContent {
             VoxGuardTheme {
                 val nav = rememberNavController()

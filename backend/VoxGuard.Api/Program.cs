@@ -5,9 +5,13 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+
+var connectionString = builder.Configuration.GetConnectionString("VoxGuard")
+    ?? throw new InvalidOperationException(
+        "Connection string 'VoxGuard' is missing. Configure ConnectionStrings__VoxGuard.");
+
 builder.Services.AddDbContext<VoxGuardDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("VoxGuard")
-        ?? "Server=localhost,1433;Database=VoxGuard;User Id=sa;Password=ChangeThis_StrongPassword_123!;TrustServerCertificate=True;"));
+    options.UseSqlServer(connectionString));
 
 var app = builder.Build();
 if (app.Environment.IsDevelopment()) {

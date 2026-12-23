@@ -1,4 +1,5 @@
-namespace Voxguard.Api.Models;
+namespace VoxGuard.Api.Models;
+
 public sealed class UserSettings {
     public int Id { get; set; }
     public string UserId { get; set; } = "development-user";

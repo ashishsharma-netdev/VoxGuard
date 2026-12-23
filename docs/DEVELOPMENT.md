@@ -18,7 +18,9 @@ The debug build defaults to `http://10.0.2.2:5201/`, which reaches the host comp
 ./gradlew :app:assembleDebug -PvoxguardApiBaseUrl=http://192.168.1.25:5201/
 ```
 
-Replace the example IP with your computer's LAN IP. Keep the phone and computer on the same trusted network and allow inbound TCP port 5201 in the computer firewall. The debug manifest permits cleartext HTTP for local development only. The API skips HTTPS redirection in the Development environment so the emulator can reach the local HTTP endpoint; non-Development environments enforce HTTPS redirection. Use HTTPS for any deployed API.
+Replace the example IP with your computer's LAN IP. The development API launch profile listens on port 5201 on network interfaces so a phone on the same LAN can reach it. Allow inbound TCP port 5201 in the computer firewall only on a trusted private network. The API has no authentication yet; do not expose this development endpoint to the internet or an untrusted network.
+
+The debug manifest permits cleartext HTTP for local development only. The API skips HTTPS redirection in the Development environment so the emulator can reach the local HTTP endpoint; non-Development environments enforce HTTPS redirection. Use HTTPS for any deployed API.
 
 The Inbox **Sync metadata** action sends voicemail metadata only. It never uploads or exposes the Android-private audio file path. Each local Room row derives a stable remote GUID so retrying the action does not create a second record. This first version performs a manual foreground sync; it does not yet track per-record sync state or run background retries.
 

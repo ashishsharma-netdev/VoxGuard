@@ -68,7 +68,7 @@ fun InboxScreen() {
                 onClick = {
                     isSyncing = true
                     syncMessage = null
-                    val snapshot = voicemails.filter { it.syncStatus != "SYNCED" }
+                    val snapshot = voicemails.filter { it.syncStatus != "SYNCED" || it.readSyncPending }
                     scope.launch {
                         try {
                             val result = withContext(Dispatchers.IO) {
@@ -78,11 +78,11 @@ fun InboxScreen() {
                                 snapshot.isEmpty() ->
                                     "All voicemail metadata is already synced."
                                 result.failed == 0 ->
-                                    "Metadata sync complete: ${result.synced} record(s) sent."
+                                    "Sync complete: ${result.synced} uploaded, ${result.downloaded} downloaded."
                                 result.synced == 0 ->
                                     "Sync failed for ${result.failed} record(s). ${result.firstError.orEmpty()}"
                                 else ->
-                                    "Synced ${result.synced}; failed ${result.failed}. ${result.firstError.orEmpty()}"
+                                    "Uploaded ${result.synced}, downloaded ${result.downloaded}; failed ${result.failed}. ${result.firstError.orEmpty()}"
                             }
                         } catch (error: Exception) {
                             syncMessage = "Sync could not finish: ${error.message ?: "Unknown error"}"

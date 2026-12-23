@@ -15,6 +15,10 @@ A third-party app cannot universally intercept and record GSM/VoLTE call audio. 
 
 The first milestone focuses on a buildable application shell, local voicemail metadata and audio management, TTS greetings, reminder scheduling, and a backend API. Real call-path audio capture must be validated on supported physical devices before it is advertised as supported.
 
+## Voicemail synchronization
+
+The API supports metadata-only voicemail records. Android-local audio paths are never sent to the backend. The reserved `metadata-only` audio key means that no remote audio object is available; it is not a playable URL. The current API uses a shared development identity and must not be exposed as a multi-user production service before authentication and authorization are added.
+
 ## Development
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for setup instructions.

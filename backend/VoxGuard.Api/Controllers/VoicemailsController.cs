@@ -10,6 +10,7 @@ namespace VoxGuard.Api.Controllers;
 [Route("api/voicemails")]
 public sealed class VoicemailsController(VoxGuardDbContext db) : ControllerBase {
     private const string DevUser = "development-user";
+    private const string MetadataOnlyAudioObjectKey = "metadata-only";
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<VoicemailResponse>>> GetAll(CancellationToken ct) {
@@ -22,18 +23,34 @@ public sealed class VoicemailsController(VoxGuardDbContext db) : ControllerBase 
 
     [HttpPost]
     public async Task<ActionResult<VoicemailResponse>> Create(CreateVoicemailRequest request, CancellationToken ct) {
-        if (string.IsNullOrWhiteSpace(request.CallerNumber) || string.IsNullOrWhiteSpace(request.AudioObjectKey) ||
-            request.DurationSeconds is < 0 or > 7200 || request.GreetingType is not ("TTS" or "PRERECORDED"))
+        if (string.IsNullOrWhiteSpace(request.CallerNumber) || request.CallerNumber.Length > 40 ||
+            request.CallerName?.Length > 160 || request.AudioObjectKey?.Length > 500 ||
+            request.DurationSeconds is < 0 or > 7200 ||
+            request.GreetingType is not ("TTS" or "PRERECORDED"))
             return ValidationProblem("Invalid voicemail metadata.");
+
+        // A stable client-supplied ID makes retrying the same metadata sync idempotent.
+        if (request.Id is Guid clientId) {
+            var existing = await db.Voicemails.AsNoTracking()
+                .FirstOrDefaultAsync(x => x.Id == clientId && x.UserId == DevUser, ct);
+            if (existing is not null) return Ok(ToResponse(existing));
+        }
+
         var row = new VoicemailRecord {
-            CallerNumber = request.CallerNumber.Trim(), CallerName = request.CallerName?.Trim(),
-            AudioObjectKey = request.AudioObjectKey.Trim(), DurationSeconds = request.DurationSeconds,
+            Id = request.Id ?? Guid.NewGuid(),
+            CallerNumber = request.CallerNumber.Trim(),
+            CallerName = request.CallerName?.Trim(),
+            // Android-local files are not uploaded by metadata sync. This marker is not a
+            // downloadable audio key and must never be treated as one by a media endpoint.
+            AudioObjectKey = string.IsNullOrWhiteSpace(request.AudioObjectKey)
+                ? MetadataOnlyAudioObjectKey
+                : request.AudioObjectKey.Trim(),
+            DurationSeconds = request.DurationSeconds,
             GreetingType = request.GreetingType
         };
         db.Voicemails.Add(row);
         await db.SaveChangesAsync(ct);
-        var dto = new VoicemailResponse(row.Id, row.CallerNumber, row.CallerName, row.AudioObjectKey,
-            row.DurationSeconds, row.CreatedAt, row.IsRead, row.GreetingType);
+        var dto = ToResponse(row);
         return CreatedAtAction(nameof(GetAll), new { id = row.Id }, dto);
     }
 
@@ -54,4 +71,8 @@ public sealed class VoicemailsController(VoxGuardDbContext db) : ControllerBase 
         await db.SaveChangesAsync(ct);
         return NoContent();
     }
+
+    private static VoicemailResponse ToResponse(VoicemailRecord row) =>
+        new(row.Id, row.CallerNumber, row.CallerName, row.AudioObjectKey,
+            row.DurationSeconds, row.CreatedAt, row.IsRead, row.GreetingType);
 }

@@ -4,9 +4,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+
+val apiBaseUrl = providers.gradleProperty("voxguardApiBaseUrl")
+    .orElse("http://10.0.2.2:5201/")
+    .get()
+
 android {
     namespace = "com.voxguard.app"
     compileSdk = 35
+
     defaultConfig {
         applicationId = "com.voxguard.app"
         minSdk = 26
@@ -14,13 +20,21 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
-    buildFeatures { compose = true }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)

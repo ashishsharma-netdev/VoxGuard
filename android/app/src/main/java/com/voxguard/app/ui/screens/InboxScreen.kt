@@ -29,18 +29,24 @@ import androidx.compose.ui.unit.dp
 import com.voxguard.app.data.local.DatabaseProvider
 import com.voxguard.app.data.local.VoicemailAudioStorage
 import com.voxguard.app.data.local.VoicemailEntity
+import com.voxguard.app.data.remote.VoicemailSyncRepository
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun InboxScreen() {
     val context = LocalContext.current
     val dao = DatabaseProvider.get(context).voicemailDao()
     val storage = remember(context) { VoicemailAudioStorage(context) }
+    val syncRepository = remember { VoicemailSyncRepository() }
     val voicemails by dao.observeAll().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
+    var isSyncing by remember { mutableStateOf(false) }
+    var syncMessage by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(20.dp),
@@ -51,6 +57,46 @@ fun InboxScreen() {
             "Saved voicemail entries are stored on this device. Audio playback is available only for valid local files.",
             style = MaterialTheme.typography.bodyMedium
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("${voicemails.size} saved entr${if (voicemails.size == 1) "y" else "ies"}")
+            TextButton(
+                enabled = voicemails.isNotEmpty() && !isSyncing,
+                onClick = {
+                    isSyncing = true
+                    syncMessage = null
+                    val snapshot = voicemails
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            syncRepository.sync(snapshot)
+                        }
+                        syncMessage = when {
+                            result.failed == 0 ->
+                                "Metadata sync complete: ${result.synced} record(s) sent."
+                            result.synced == 0 ->
+                                "Sync failed for ${result.failed} record(s). ${result.firstError.orEmpty()}"
+                            else ->
+                                "Synced ${result.synced}; failed ${result.failed}. ${result.firstError.orEmpty()}"
+                        }
+                        isSyncing = false
+                    }
+                }
+            ) {
+                Text(if (isSyncing) "Syncing..." else "Sync metadata")
+            }
+        }
+
+        syncMessage?.let {
+            Text(
+                it,
+                color = if (it.startsWith("Sync failed")) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
 
         if (voicemails.isEmpty()) {
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -63,7 +109,6 @@ fun InboxScreen() {
                 }
             }
         } else {
-            Text("${voicemails.size} saved entr${if (voicemails.size == 1) "y" else "ies"}")
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(voicemails, key = { it.id }) { item ->
                     VoicemailItem(

@@ -20,8 +20,9 @@ if (app.Environment.IsDevelopment()) {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<VoxGuardDbContext>();
     await db.Database.EnsureCreatedAsync();
+} else {
+    app.UseHttpsRedirection();
 }
-app.UseHttpsRedirection();
 app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "VoxGuard API" }));
 app.Run();

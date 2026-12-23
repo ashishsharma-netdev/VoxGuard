@@ -1,5 +1,6 @@
 package com.voxguard.app.data.remote
 
+import com.voxguard.app.data.local.VoicemailDao
 import com.voxguard.app.data.local.VoicemailEntity
 import java.util.UUID
 
@@ -12,20 +13,22 @@ data class VoicemailSyncSummary(
 class VoicemailSyncRepository(
     private val api: VoicemailApiClient = VoicemailApiClient()
 ) {
-    fun sync(items: List<VoicemailEntity>): VoicemailSyncSummary {
+    suspend fun sync(
+        items: List<VoicemailEntity>,
+        dao: VoicemailDao
+    ): VoicemailSyncSummary {
         var synced = 0
         var failed = 0
         var firstError: String? = null
 
         items.forEach { item ->
-            try {
-                // Stable across retries for this local Room record; the API uses it
-                // as the remote primary key to avoid duplicate records.
-                val remoteId = UUID.nameUUIDFromBytes(
-                    "voxguard:${item.id}:${item.createdAtEpochMs}:${item.callerNumber}"
-                        .toByteArray(Charsets.UTF_8)
-                ).toString()
+            val remoteId = UUID.nameUUIDFromBytes(
+                "voxguard:${item.id}:${item.createdAtEpochMs}:${item.callerNumber}"
+                    .toByteArray(Charsets.UTF_8)
+            ).toString()
 
+            dao.updateSyncState(item.id, "SYNCING", null, null)
+            try {
                 api.createVoicemail(
                     id = remoteId,
                     callerNumber = item.callerNumber,
@@ -33,12 +36,18 @@ class VoicemailSyncRepository(
                     durationSeconds = item.durationSec,
                     greetingType = item.greetingType
                 )
+                dao.updateSyncState(
+                    id = item.id,
+                    status = "SYNCED",
+                    error = null,
+                    syncedAtEpochMs = System.currentTimeMillis()
+                )
                 synced++
             } catch (error: Exception) {
+                val message = error.message ?: "Unexpected synchronization error."
+                dao.updateSyncState(item.id, "FAILED", message, null)
                 failed++
-                if (firstError == null) {
-                    firstError = error.message ?: "Unexpected synchronization error."
-                }
+                if (firstError == null) firstError = message
             }
         }
 

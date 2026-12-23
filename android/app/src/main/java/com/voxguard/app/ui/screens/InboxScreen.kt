@@ -68,32 +68,39 @@ fun InboxScreen() {
                 onClick = {
                     isSyncing = true
                     syncMessage = null
-                    val snapshot = voicemails
+                    val snapshot = voicemails.filter { it.syncStatus != "SYNCED" }
                     scope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            syncRepository.sync(snapshot)
+                        try {
+                            val result = withContext(Dispatchers.IO) {
+                                syncRepository.sync(snapshot, dao)
+                            }
+                            syncMessage = when {
+                                snapshot.isEmpty() ->
+                                    "All voicemail metadata is already synced."
+                                result.failed == 0 ->
+                                    "Metadata sync complete: ${result.synced} record(s) sent."
+                                result.synced == 0 ->
+                                    "Sync failed for ${result.failed} record(s). ${result.firstError.orEmpty()}"
+                                else ->
+                                    "Synced ${result.synced}; failed ${result.failed}. ${result.firstError.orEmpty()}"
+                            }
+                        } catch (error: Exception) {
+                            syncMessage = "Sync could not finish: ${error.message ?: "Unknown error"}"
+                        } finally {
+                            isSyncing = false
                         }
-                        syncMessage = when {
-                            result.failed == 0 ->
-                                "Metadata sync complete: ${result.synced} record(s) sent."
-                            result.synced == 0 ->
-                                "Sync failed for ${result.failed} record(s). ${result.firstError.orEmpty()}"
-                            else ->
-                                "Synced ${result.synced}; failed ${result.failed}. ${result.firstError.orEmpty()}"
-                        }
-                        isSyncing = false
                     }
                 }
             ) {
-                Text(if (isSyncing) "Syncing..." else "Sync metadata")
+                Text(if (isSyncing) "Syncing..." else "Sync pending")
             }
         }
 
         syncMessage?.let {
             Text(
                 it,
-                color = if (it.startsWith("Sync failed")) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.primary,
+                color = if (it.startsWith("Sync failed") || it.startsWith("Sync could not"))
+                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -175,6 +182,17 @@ private fun VoicemailItem(
                 style = MaterialTheme.typography.bodySmall
             )
             Text("Duration: ${item.durationSec}s • Greeting: ${item.greetingType}")
+            Text(
+                when (item.syncStatus) {
+                    "SYNCED" -> "Cloud metadata: Synced"
+                    "SYNCING" -> "Cloud metadata: Syncing"
+                    "FAILED" -> "Cloud metadata: Failed — ${item.syncError ?: "Try again"}"
+                    else -> "Cloud metadata: Pending"
+                },
+                color = if (item.syncStatus == "FAILED") MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
 
             if (hasAudio) {
                 TextButton(

@@ -1,6 +1,8 @@
 package com.voxguard.app.data.local
+
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+
 @Entity(tableName = "voicemails")
 data class VoicemailEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -10,5 +12,8 @@ data class VoicemailEntity(
     val durationSec: Int,
     val createdAtEpochMs: Long,
     val isRead: Boolean = false,
-    val greetingType: String
+    val greetingType: String,
+    val syncStatus: String = "PENDING",
+    val syncError: String? = null,
+    val lastSyncedAtEpochMs: Long? = null
 )
